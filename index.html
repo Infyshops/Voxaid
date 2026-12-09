@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#07131f" />
+  <title>VoxAid — Your voice. Your choice.</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #07131f; color: #effaf8; }
+    body { background: radial-gradient(ellipse at 50% 35%, #173344 0%, #0b1b2a 48%, #050b13 100%); }
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+    .topbar { position: fixed; top: 18px; left: 22px; right: 22px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; z-index: 2; }
+    .brand { display: flex; align-items: center; gap: 10px; letter-spacing: .16em; font-size: 12px; font-weight: 800; color: #bdece3; }
+    .brand-mark { width: 25px; height: 25px; border: 1px solid rgba(113,240,211,.8); border-radius: 50%; display: grid; place-items: center; color: #7cf0d2; font-size: 13px; box-shadow: 0 0 18px rgba(72,225,191,.22); }
+    .demo-pill { border: 1px solid rgba(255,194,113,.45); color: #ffd49b; background: rgba(47,31,15,.35); border-radius: 999px; padding: 7px 11px; font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+    .controls { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; justify-content: center; z-index: 3; width: min(94vw, 620px); flex-wrap: wrap; }
+    .control-btn { border: 1px solid rgba(127,224,211,.45); color: #eafffb; background: rgba(10,30,43,.88); border-radius: 999px; padding: 12px 17px; font-weight: 750; font-size: 12px; letter-spacing: .05em; cursor: pointer; box-shadow: 0 8px 28px rgba(0,0,0,.25); backdrop-filter: blur(12px); }
+    .control-btn.primary { color: #071a20; background: linear-gradient(135deg,#9af3dc,#54d2bd); border-color: transparent; }
+    .control-btn:disabled { opacity: .48; cursor: not-allowed; }
+    .helpbar { position: fixed; bottom: 5px; left: 0; right: 0; text-align: center; color: rgba(210,234,236,.62); font-size: 10px; letter-spacing: .025em; z-index: 2; pointer-events: none; }
+    .notice { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); max-width: min(92vw, 560px); text-align: center; padding: 9px 14px; border-radius: 12px; color: #d9efee; background: rgba(5,17,27,.78); border: 1px solid rgba(133,205,201,.22); font-size: 12px; line-height: 1.45; z-index: 2; pointer-events: none; }
+    @media (max-width: 600px) {
+      .topbar { top: 12px; left: 12px; right: 12px; }
+      .brand { font-size: 10px; }
+      .demo-pill { font-size: 9px; padding: 6px 8px; }
+      .controls { bottom: 30px; gap: 7px; }
+      .control-btn { padding: 10px 13px; font-size: 10px; }
+      .helpbar { font-size: 9px; bottom: 6px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div class="topbar">
+    <div class="brand"><span class="brand-mark">V</span> VOXAID <span style="opacity:.45;font-weight:500;letter-spacing:.05em">ACCESS FOR EVERY VOICE</span></div>
+    <div class="demo-pill">INTERACTIVE DEMO · NO REAL ALERTS</div>
+  </div>
+  <div class="notice" id="notice">Choose a message in the 3D panel. You can use a mouse here, or enter immersive mode on Quest 3.</div>
+  <div class="controls">
+    <button class="control-btn primary" id="enter-ar">ENTER MIXED REALITY</button>
+    <button class="control-btn" id="enter-vr">ENTER VR</button>
+  </div>
+  <div class="helpbar" id="helpbar">DESKTOP: point and click · QUEST: point + trigger, or pinch with supported hand tracking</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const canvas = document.getElementById('scene');
+    const notice = document.getElementById('notice');
+    const enterAR = document.getElementById('enter-ar');
+    const enterVR = document.getElementById('enter-vr');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+    renderer.setClearColor(0x07131f, 1);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x07131f);
+    const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.05, 80);
+    camera.position.set(0, 1.6, 4.4);
+    camera.lookAt(0, 1.55, -2.5);
+
+    scene.add(new THREE.HemisphereLight(0xb9f6ed, 0x15283b, 1.5));
+    const keyLight = new THREE.DirectionalLight(0xc8fff1, 1.2);
+    keyLight.position.set(-3, 5, 4);
+    scene.add(keyLight);
+    const rimLight = new THREE.PointLight(0x38cdb7, 1.6, 10);
+    rimLight.position.set(2.4, 2.4, -2.4);
+    scene.add(rimLight);
+
+    // A quiet virtual environment for VR. In mixed-reality mode the real room remains visible.
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(8, 80),
+      new THREE.MeshBasicMaterial({ color: 0x102b39, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.015;
+    scene.add(floor);
+    const grid = new THREE.GridHelper(18, 36, 0x28505b, 0x183845);
+    grid.position.y = 0.002;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.24;
+    scene.add(grid);
+
+    const starsGeometry = new THREE.BufferGeometry();
+    const starPositions = [];
+    for (let i = 0; i < 180; i++) {
+      starPositions.push((Math.random() - 0.5) * 18, Math.random() * 7 + 0.2, -Math.random() * 12 - 2);
+    }
+    starsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+    const stars = new THREE.Points(starsGeometry, new THREE.PointsMaterial({ color: 0x8edbcf, size: 0.018, transparent: true, opacity: 0.48 }));
+    scene.add(stars);
+
+    // A floating signal beacon: the visual identity of VoxAid.
+    const beacon = new THREE.Group();
+    beacon.position.set(0, 3.02, -2.55);
+    scene.add(beacon);
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.105, 32, 32),
+      new THREE.MeshStandardMaterial({ color: 0x8bf2db, emissive: 0x1f9d8d, emissiveIntensity: 1.5, roughness: 0.24, metalness: 0.18 })
+    );
+    beacon.add(orb);
+    const halo1 = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.009, 10, 64), new THREE.MeshBasicMaterial({ color: 0x79ead2, transparent: true, opacity: 0.72 }));
+    halo1.rotation.x = 0.85;
+    beacon.add(halo1);
+    const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.004, 8, 64), new THREE.MeshBasicMaterial({ color: 0x4bafa8, transparent: true, opacity: 0.44 }));
+    halo2.rotation.y = 0.8;
+    beacon.add(halo2);
+
+    // The panel is fixed at a comfortable reading distance and near standing eye height.
+    const panelRoot = new THREE.Group();
+    panelRoot.position.set(0, 1.58, -2.55);
+    scene.add(panelRoot);
+
+    function roundedShape(w, h, r) {
+      const s = new THREE.Shape();
+      const x = -w / 2, y = -h / 2;
+      s.moveTo(x + r, y);
+      s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+      s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+      s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+      return s;
+    }
+
+    const panelBack = new THREE.Mesh(
+      new THREE.ShapeGeometry(roundedShape(4.35, 2.72, 0.12)),
+      new THREE.MeshBasicMaterial({ color: 0x081824, transparent: true, opacity: 0.91, side: THREE.DoubleSide })
+    );
+    panelBack.position.z = -0.04;
+    panelRoot.add(panelBack);
+
+    const panelOutline = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints((() => {
+        const points = roundedShape(4.35, 2.72, 0.12).getPoints(12).map(p => new THREE.Vector3(p.x, p.y, 0));
+        return points;
+      })()),
+      new THREE.LineBasicMaterial({ color: 0x4db9a9, transparent: true, opacity: 0.38 })
+    );
+    panelOutline.position.z = 0.002;
+    panelRoot.add(panelOutline);
+
+    const accentLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.9, 0.012),
+      new THREE.MeshBasicMaterial({ color: 0x56d6be, transparent: true, opacity: 0.58 })
+    );
+    accentLine.position.set(0, 0.62, 0.012);
+    panelRoot.add(accentLine);
+
+    const content = new THREE.Group();
+    panelRoot.add(content);
+    const hitTargets = [];
+    let selectedMessage = null;
+    let currentScreen = 'home';
+    let pulseRings = [];
+    let hovered = null;
+
+    function createTextTexture(draw, width = 1024, height = 256) {
+      const c = document.createElement('canvas');
+      c.width = width; c.height = height;
+      const ctx = c.getContext('2d');
+      draw(ctx, width, height);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    }
+
+    function addText(text, x, y, w, h, opts = {}) {
+      const texture = createTextTexture((ctx, cw, ch) => {
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.textAlign = opts.align || 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = opts.color || '#effaf8';
+        ctx.font = `${opts.weight || 700} ${opts.fontSize || 48}px ${opts.font || 'Arial, sans-serif'}`;
+        if (opts.letterSpacing && 'letterSpacing' in ctx) ctx.letterSpacing = `${opts.letterSpacing}px`;
+        ctx.fillText(text, cw / 2, ch / 2, cw * 0.94);
+      }, 1024, 220);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+      mesh.position.set(x, y, 0.025);
+      content.add(mesh);
+      return mesh;
+    }
+
+    function makeButtonTexture(label, sublabel, variant = 'normal') {
+      return createTextTexture((ctx, w, h) => {
+        const fill = variant === 'primary' ? '#174b4b' : variant === 'warm' ? '#49351f' : '#122b3a';
+        const stroke = variant === 'primary' ? '#72e5c9' : variant === 'warm' ? '#e3b675' : '#4a8790';
+        ctx.clearRect(0, 0, w, h);
+        ctx.beginPath();
+        ctx.moveTo(30, 10); ctx.lineTo(w - 30, 10); ctx.quadraticCurveTo(w - 10, 10, w - 10, 30);
+        ctx.lineTo(w - 10, h - 30); ctx.quadraticCurveTo(w - 10, h - 10, w - 30, h - 10);
+        ctx.lineTo(30, h - 10); ctx.quadraticCurveTo(10, h - 10, 10, h - 30);
+        ctx.lineTo(10, 30); ctx.quadraticCurveTo(10, 10, 30, 10); ctx.closePath();
+        ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = stroke; ctx.stroke();
+        ctx.fillStyle = stroke;
+        ctx.beginPath(); ctx.arc(58, h / 2, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#f3fffd'; ctx.font = '700 38px Arial, sans-serif';
+        ctx.fillText(label, 88, sublabel ? h * 0.41 : h * 0.52, w - 118);
+        if (sublabel) { ctx.fillStyle = '#a8d0d0'; ctx.font = '400 23px Arial, sans-serif'; ctx.fillText(sublabel, 90, h * 0.72, w - 120); }
+      }, 720, 170);
+    }
+
+    function addButton(label, sublabel, x, y, action, variant = 'normal', w = 1.82, h = 0.48) {
+      const texture = makeButtonTexture(label, sublabel, variant);
+      const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+      mesh.position.set(x, y, 0.045);
+      mesh.userData.action = action;
+      mesh.userData.baseScale = 1;
+      content.add(mesh);
+      hitTargets.push(mesh);
+      return mesh;
+    }
+
+    function addMessageCard(eyebrow, message, detail = '') {
+      const texture = createTextTexture((ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        ctx.beginPath(); ctx.roundRect(8, 8, w - 16, h - 16, 28);
+        ctx.fillStyle = '#102f3b'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#65cdbd'; ctx.stroke();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#91e8d4'; ctx.font = '700 25px Arial, sans-serif'; ctx.fillText(eyebrow.toUpperCase(), w / 2, 64);
+        ctx.fillStyle = '#ffffff'; ctx.font = '700 42px Arial, sans-serif';
+        const words = message.split(' '); const lines = []; let line = '';
+        for (const word of words) { const test = line ? line + ' ' + word : word; if (ctx.measureText(test).width > w - 100 && line) { lines.push(line); line = word; } else line = test; }
+        if (line) lines.push(line);
+        const startY = detail ? 140 : 158;
+        lines.slice(0, 2).forEach((l, i) => ctx.fillText(l, w / 2, startY + i * 54, w - 80));
+        if (detail) { ctx.fillStyle = '#b5d5d4'; ctx.font = '400 23px Arial, sans-serif'; ctx.fillText(detail, w / 2, h - 48, w - 80); }
+      }, 1200, 390);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.55, 1.05), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+      mesh.position.set(0, 0.1, 0.045);
+      content.add(mesh);
+      return mesh;
+    }
+
+    function clearContent() {
+      while (content.children.length) {
+        const child = content.children[content.children.length - 1];
+        content.remove(child);
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          mats.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
+        }
+      }
+      hitTargets.length = 0;
+      pulseRings = [];
+      hovered = null;
+    }
+
+    function createPulseRings() {
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.43 + i * 0.08, 0.009, 8, 72),
+          new THREE.MeshBasicMaterial({ color: 0x64e5c6, transparent: true, opacity: 0.5 - i * 0.1 })
+        );
+        ring.position.set(0, 0.12, 0.015 - i * 0.006);
+        content.add(ring);
+        pulseRings.push(ring);
+      }
+    }
+
+    function showHome() {
+      currentScreen = 'home';
+      selectedMessage = null;
+      clearContent();
+      addText('VOXAID', 0, 1.03, 2.1, 0.32, { fontSize: 86, weight: 800, color: '#f1fffc', letterSpacing: 5 });
+      addText('GIVING EVERY VOICE THE POWER TO CALL FOR HELP', 0, 0.76, 3.8, 0.2, { fontSize: 25, weight: 600, color: '#a6d9d2', letterSpacing: 1.1 });
+      addButton('I NEED HELP', 'Please help me', -0.96, 0.22, { type: 'choose', key: 'help' }, 'primary');
+      addButton('MEDICAL HELP', 'I need medical help', 0.96, 0.22, { type: 'choose', key: 'medical' }, 'warm');
+      addButton('WATER / FOOD', 'I need water or food', -0.96, -0.37, { type: 'choose', key: 'needs' });
+      addButton("I'M LOST", 'Please help me find my way', 0.96, -0.37, { type: 'choose', key: 'lost' });
+      addButton('YES', 'I understand / I agree', -0.96, -0.96, { type: 'choose', key: 'yes' });
+      addButton('NO', "I don't understand / I disagree", 0.96, -0.96, { type: 'choose', key: 'no' });
+      notice.textContent = 'Choose the message that best expresses what you need. Every choice works without speaking.';
+    }
+
+    const messages = {
+      help: 'I need help. Please come and assist me.',
+      medical: 'I need medical help. Please contact someone who can assist me.',
+      needs: 'I need water or food, please.',
+      lost: 'I am lost. Please help me find my way.',
+      yes: 'Yes. I understand and agree.',
+      no: "No. I don't understand. Please explain another way."
+    };
+
+    function showPreview(key) {
+      currentScreen = 'preview';
+      selectedMessage = messages[key];
+      clearContent();
+      addText('MESSAGE PREVIEW', 0, 1.02, 3.0, 0.28, { fontSize: 54, weight: 800, color: '#effaf8', letterSpacing: 2 });
+      addMessageCard('YOUR MESSAGE', selectedMessage, 'A helper can read this message');
+      addButton('READ ALOUD', 'Optional audio', -1.2, -0.78, { type: 'speak' }, 'normal', 1.12, 0.48);
+      addButton('SIMULATE SEND', 'Demo only', 0, -0.78, { type: 'send' }, 'primary', 1.28, 0.48);
+      addButton('BACK', 'Change message', 1.2, -0.78, { type: 'back' }, 'normal', 1.12, 0.48);
+      notice.textContent = 'Review the large on-screen message. “Read aloud” is optional; the message is always shown visually.';
+    }
+
+    function showSent() {
+      currentScreen = 'sent';
+      clearContent();
+      createPulseRings();
+      addText('MESSAGE SHARED', 0, 1.02, 3.35, 0.3, { fontSize: 58, weight: 800, color: '#a6f4d8', letterSpacing: 1.6 });
+      addMessageCard('MESSAGE SENT IN THIS DEMO', selectedMessage, 'No real call, message, or emergency alert was sent');
+      addText('A HELPER RESPONSE', 0, -0.63, 2.8, 0.18, { fontSize: 25, weight: 700, color: '#8ddfd0', letterSpacing: 1 });
+      addText('“I’m here. How can I help?”', 0, -0.87, 3.4, 0.2, { fontSize: 34, weight: 600, color: '#f2fffc' });
+      addButton('BACK TO CHOICES', 'Send a different message', -0.92, -1.16, { type: 'home' }, 'normal', 1.72, 0.42);
+      addButton('REPLAY DEMO', 'Show this flow again', 0.92, -1.16, { type: 'replay' }, 'primary', 1.72, 0.42);
+      notice.textContent = 'This is the completed VoxAid demonstration. The message and helper response are visual simulations only.';
+    }
+
+    function runAction(action) {
+      if (!action) return;
+      if (action.type === 'choose') showPreview(action.key);
+      else if (action.type === 'back') showHome();
+      else if (action.type === 'home') showHome();
+      else if (action.type === 'replay') showSent();
+      else if (action.type === 'send') showSent();
+      else if (action.type === 'speak') speakMessage();
+    }
+
+    function speakMessage() {
+      if (!selectedMessage) return;
+      if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+        notice.textContent = 'Audio playback is not available in this browser. Your complete message remains visible on the panel.';
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(selectedMessage);
+      utterance.rate = 0.92;
+      utterance.pitch = 1;
+      window.speechSynthesis.speak(utterance);
+      notice.textContent = 'Optional spoken playback started. The visual message remains on screen.';
+    }
+
+    // Desktop mouse/touch interaction mirrors the in-headset pointing interaction.
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    function desktopHit(event) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(hitTargets, false);
+      return hits.length ? hits[0].object : null;
+    }
+    renderer.domElement.addEventListener('pointermove', event => {
+      if (renderer.xr.isPresenting) return;
+      const hit = desktopHit(event);
+      if (hovered && hovered !== hit) hovered.scale.set(1, 1, 1);
+      if (hit && hovered !== hit) hit.scale.set(1.035, 1.05, 1);
+      hovered = hit;
+      renderer.domElement.style.cursor = hit ? 'pointer' : 'default';
+    });
+    renderer.domElement.addEventListener('pointerdown', event => {
+      if (renderer.xr.isPresenting) return;
+      const hit = desktopHit(event);
+      if (hit) runAction(hit.userData.action);
+    });
+
+    // Quest controllers and supported hand input both surface WebXR select events.
+    const controllers = [];
+    for (let i = 0; i < 2; i++) {
+      const controller = renderer.xr.getController(i);
+      controller.addEventListener('select', () => {
+        raycaster.setFromXRController(controller);
+        const hits = raycaster.intersectObjects(hitTargets, false);
+        if (hits.length) runAction(hits[0].object.userData.action);
+      });
+      const lineGeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -3.4)]);
+      const line = new THREE.Line(lineGeometry, new THREE.LineBasicMaterial({ color: 0x7debd4, transparent: true, opacity: 0.72 }));
+      controller.add(line);
+      scene.add(controller);
+      controllers.push(controller);
+    }
+
+    function updateXRButtons() {
+      if (!navigator.xr) {
+        enterAR.disabled = true;
+        enterVR.disabled = true;
+        enterAR.textContent = 'OPEN ON QUEST 3 FOR MIXED REALITY';
+        enterVR.textContent = '3D DESKTOP PREVIEW ACTIVE';
+        notice.textContent = 'WebXR is not available in this browser. You can still try the 3D interaction with a mouse; open this page in Meta Quest Browser for immersive mode.';
+        return;
+      }
+      Promise.all([
+        navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
+        navigator.xr.isSessionSupported('immersive-vr').catch(() => false)
+      ]).then(([ar, vr]) => {
+        enterAR.disabled = !ar;
+        enterVR.disabled = !vr;
+        enterAR.textContent = ar ? 'ENTER MIXED REALITY' : 'MIXED REALITY NOT AVAILABLE';
+        enterVR.textContent = vr ? 'ENTER VR' : 'VR NOT AVAILABLE';
+        if (!ar && vr) notice.textContent = 'Mixed reality is not available in this browser session. Use ENTER VR for the immersive version.';
+      });
+    }
+
+    async function startXR(mode) {
+      try {
+        if (!navigator.xr) throw new Error('WebXR is not available. Open this project in Meta Quest Browser over HTTPS.');
+        const supported = await navigator.xr.isSessionSupported(mode);
+        if (!supported) throw new Error(`${mode === 'immersive-ar' ? 'Mixed reality' : 'VR'} is not supported by this browser session.`);
+        const session = await navigator.xr.requestSession(mode, {
+          requiredFeatures: ['local-floor'],
+          optionalFeatures: ['hand-tracking']
+        });
+        const isAR = mode === 'immersive-ar';
+        scene.background = isAR ? null : new THREE.Color(0x07131f);
+        renderer.setClearColor(0x000000, isAR ? 0 : 1);
+        await renderer.xr.setSession(session);
+        document.querySelector('.controls').style.display = 'none';
+        document.getElementById('helpbar').textContent = 'Point at a message and press the trigger, or use supported hand tracking to select.';
+        notice.textContent = isAR ? 'Mixed reality active. VoxAid is floating in your space; point and select a message.' : 'VR mode active. Point and select a message to begin.';
+        session.addEventListener('end', () => {
+          document.querySelector('.controls').style.display = 'flex';
+          document.getElementById('helpbar').textContent = 'DESKTOP: point and click · QUEST: point + trigger, or pinch with supported hand tracking';
+          scene.background = new THREE.Color(0x07131f);
+          renderer.setClearColor(0x07131f, 1);
+          updateXRButtons();
+        }, { once: true });
+      } catch (err) {
+        notice.textContent = err && err.message ? err.message : 'Could not start immersive mode. Try opening the page in Meta Quest Browser over HTTPS.';
+      }
+    }
+
+    enterAR.addEventListener('click', () => startXR('immersive-ar'));
+    enterVR.addEventListener('click', () => startXR('immersive-vr'));
+
+    showHome();
+    updateXRButtons();
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const t = clock.getElapsedTime();
+      beacon.position.y = 3.02 + Math.sin(t * 1.1) * 0.035;
+      halo1.rotation.z = t * 0.28;
+      halo2.rotation.x = 0.75 + Math.sin(t * 0.42) * 0.08;
+      orb.material.emissiveIntensity = 1.2 + (Math.sin(t * 2.2) + 1) * 0.25;
+      pulseRings.forEach((ring, i) => {
+        const phase = (t * 0.55 + i / 3) % 1;
+        const s = 0.78 + phase * 0.72;
+        ring.scale.set(s, s, 1);
+        ring.material.opacity = (1 - phase) * 0.44;
+      });
+      renderer.render(scene, camera);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    });
+  </script>
+</body>
+</html>
